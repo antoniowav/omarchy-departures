@@ -85,7 +85,7 @@ Panel {
       apiKey: keyRow.field.text.trim(),
       vtKey: vtKeyRow.field.text.trim(),
       vtSecret: vtSecretRow.field.text.trim(),
-      refreshMinutes: Model.refreshMinutes(refreshRow.field.text),
+      refreshMinutes: Model.refreshMinutes(refreshRow.field.text, editProvider),
       maxDepartures: Model.maxShown(maxRow.field.text)
     })
     cancelEditingSettings()
@@ -127,7 +127,7 @@ Panel {
   readonly property string vtSecret: String(setting("vtSecret", "")).trim()
   readonly property string stopQuery: String(setting("stop", "")).trim()
   readonly property int maxShown: Model.maxShown(setting("maxDepartures", 8))
-  readonly property int refreshMin: Model.refreshMinutes(setting("refreshMinutes", 2))
+  readonly property int refreshMin: Model.refreshMinutes(setting("refreshMinutes", 2), provider)
 
   // Resolved stop identity, from location.name on the configured stop text.
   property string stopId: ""
@@ -500,7 +500,7 @@ Panel {
             FieldRow {
               id: refreshRow
               width: (parent.width - Style.space(10)) / 2
-              label: "REFRESH (MIN, 2–30)"
+              label: root.editProvider === "vasttrafik" ? "REFRESH (MIN, 1–30)" : "REFRESH (MIN, 2–30)"
             }
             FieldRow {
               id: maxRow

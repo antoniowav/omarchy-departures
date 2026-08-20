@@ -75,8 +75,8 @@ or by editing the widget's entry in `~/.config/omarchy/shell.json`.
 | `vtKey` | — | Västtrafik client identifier (vasttrafik source) |
 | `vtSecret` | — | Västtrafik client secret (vasttrafik source) |
 | `stop` | — | Stop name, resolved via the source's stop lookup |
-| `maxDepartures` | `8` | Departures shown in the panel (1–15) |
-| `refreshMinutes` | `2` | Board refresh interval in minutes (2–30) |
+| `maxDepartures` | `8` | Departures shown in the panel (1–20) |
+| `refreshMinutes` | `2` | Board refresh in minutes (Västtrafik 1–30, ResRobot 2–30) |
 
 Middle-click the widget to force a refresh.
 

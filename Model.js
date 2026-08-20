@@ -123,14 +123,16 @@ function clockText(ms) {
 
 function maxShown(setting) {
   var n = parseInt(String(setting), 10)
-  return isNaN(n) ? 8 : Math.max(1, Math.min(15, n))
+  return isNaN(n) ? 8 : Math.max(1, Math.min(20, n))
 }
 
-// Two-minute floor keeps a two-widget setup inside Trafiklab's free
-// 30k calls/month; anything faster only burns quota on unchanged data.
-function refreshMinutes(setting) {
+// ResRobot keeps a two-minute floor to stay inside Trafiklab's free
+// 30k calls/month. Västtrafik quotas are per-app and realtime estimates
+// actually change minute to minute, so it may go down to one.
+function refreshMinutes(setting, provider) {
+  var floor = normalizedProvider(provider) === "vasttrafik" ? 1 : 2
   var n = parseInt(String(setting), 10)
-  return isNaN(n) ? 2 : Math.max(2, Math.min(30, n))
+  return isNaN(n) ? 2 : Math.max(floor, Math.min(30, n))
 }
 
 
