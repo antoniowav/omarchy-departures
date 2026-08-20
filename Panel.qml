@@ -29,6 +29,7 @@ Panel {
   }
 
   function close() {
+    root.editingSettings = false
     root.controller.hide()
   }
 
@@ -41,6 +42,75 @@ Panel {
     if (root.bar && typeof root.bar.switchPanelFrom === "function")
       return root.bar.switchPanelFrom(root.barIdentity, direction)
     return false
+  }
+
+  // In-panel settings editor. Writes go through the shell's inline entry
+  // update, the same path `omarchy bar set` uses, so both stay in sync.
+  property bool editingSettings: false
+
+  function persistSettings(values) {
+    var entry = { id: root.moduleName }
+    for (var existing in root.settings) if (existing !== "id") entry[existing] = root.settings[existing]
+    for (var key in values) entry[key] = values[key]
+
+    root.settings = entry
+    if (root.hostWidget && "settings" in root.hostWidget) root.hostWidget.settings = entry
+    if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
+      root.bar.shell.updateEntryInline(root.moduleName, entry)
+  }
+
+  function startEditingSettings() {
+    stopRow.field.text = root.stopQuery
+    keyRow.field.text = root.apiKey
+    refreshRow.field.text = String(root.refreshMin)
+    maxRow.field.text = String(root.maxShown)
+    editingSettings = true
+    Qt.callLater(function() { stopRow.field.forceActiveFocus() })
+  }
+
+  function cancelEditingSettings() {
+    editingSettings = false
+    Qt.callLater(function() { if (keyCatcher) keyCatcher.forceActiveFocus() })
+  }
+
+  function saveSettings() {
+    persistSettings({
+      stop: stopRow.field.text.trim(),
+      apiKey: keyRow.field.text.trim(),
+      refreshMinutes: Model.refreshMinutes(refreshRow.field.text),
+      maxDepartures: Model.maxShown(maxRow.field.text)
+    })
+    cancelEditingSettings()
+  }
+
+  component FieldRow: Column {
+    property alias label: fieldLabel.text
+    property alias field: fieldInput
+    spacing: Style.space(4)
+
+    Text {
+      id: fieldLabel
+      color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.5)
+      font.family: root.bar ? root.bar.fontFamily : Style.font.family
+      font.pixelSize: Style.font.caption
+      font.letterSpacing: 1
+    }
+    TextField {
+      id: fieldInput
+      width: parent.width
+      foreground: root.bar ? root.bar.foreground : Color.foreground
+      font.family: root.bar ? root.bar.fontFamily : Style.font.family
+
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Escape) {
+          root.cancelEditingSettings()
+          event.accepted = true
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+          root.saveSettings()
+          event.accepted = true
+        }
+      }
+    }
   }
 
   readonly property string apiKey: String(setting("apiKey", "")).trim()
@@ -184,6 +254,7 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
+      blocked: root.editingSettings
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
 
@@ -192,45 +263,140 @@ Panel {
         width: parent.width
         spacing: Style.space(10)
 
-        // ---- Header: resolved stop name.
-        Row {
-          anchors.left: parent.left
-          anchors.leftMargin: Style.space(16)
-          spacing: Style.space(8)
+        // ---- Header: resolved stop name, settings gear on the right.
+        Item {
+          width: parent.width
+          height: headerRow.implicitHeight
 
-          Text {
-            text: ""
-            color: Qt.darker(root.bar ? root.bar.foreground : Style.palette.foreground, 1.4)
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
-            font.pixelSize: Style.font.body
-            anchors.verticalCenter: parent.verticalCenter
+          Row {
+            id: headerRow
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(16)
+            spacing: Style.space(8)
+
+            Text {
+              text: ""
+              color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.4)
+              font.family: root.bar ? root.bar.fontFamily : Style.font.family
+              font.pixelSize: Style.font.body
+              anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+              text: (root.stopName || root.stopQuery || "Departures").toUpperCase()
+              color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.4)
+              font.family: root.bar ? root.bar.fontFamily : Style.font.family
+              font.pixelSize: Style.font.body
+              font.letterSpacing: 1
+              anchors.verticalCenter: parent.verticalCenter
+            }
           }
-          Text {
-            text: (root.stopName || root.stopQuery || "Departures").toUpperCase()
-            color: Qt.darker(root.bar ? root.bar.foreground : Style.palette.foreground, 1.4)
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
-            font.pixelSize: Style.font.body
-            font.letterSpacing: 1
+
+          Rectangle {
+            width: Style.space(24)
+            height: Style.space(24)
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(12)
             anchors.verticalCenter: parent.verticalCenter
+            radius: Math.min(4, Style.cornerRadius)
+            color: gearArea.containsMouse ? Style.hoverFillFor(root.bar ? root.bar.foreground : Color.foreground, Color.accent) : "transparent"
+
+            Text {
+              anchors.centerIn: parent
+              text: root.editingSettings ? "✕" : ""
+              color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.4)
+              font.family: root.bar ? root.bar.fontFamily : Style.font.family
+              font.pixelSize: Style.font.bodySmall
+            }
+
+            MouseArea {
+              id: gearArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.editingSettings ? root.cancelEditingSettings() : root.startEditingSettings()
+            }
+          }
+        }
+
+        // ---- Settings editor.
+        Column {
+          visible: root.editingSettings
+          width: parent.width - Style.space(32)
+          anchors.horizontalCenter: parent.horizontalCenter
+          spacing: Style.space(10)
+
+          FieldRow {
+            id: stopRow
+            width: parent.width
+            label: "STOP"
+            field.placeholderText: "e.g. Odenplan"
+          }
+
+          FieldRow {
+            id: keyRow
+            width: parent.width
+            label: "TRAFIKLAB API KEY (RESROBOT V2.1)"
+            field.placeholderText: "free at trafiklab.se"
+          }
+
+          Row {
+            width: parent.width
+            spacing: Style.space(10)
+
+            FieldRow {
+              id: refreshRow
+              width: (parent.width - Style.space(10)) / 2
+              label: "REFRESH (MIN, 2–30)"
+            }
+            FieldRow {
+              id: maxRow
+              width: (parent.width - Style.space(10)) / 2
+              label: "DEPARTURES SHOWN"
+            }
+          }
+
+          Rectangle {
+            width: parent.width
+            height: Style.space(28)
+            radius: Style.cornerRadius
+            color: saveArea.containsMouse ? Qt.darker(Color.accent, 1.15) : Color.accent
+
+            Text {
+              anchors.centerIn: parent
+              text: "SAVE"
+              color: Color.background
+              font.family: root.bar ? root.bar.fontFamily : Style.font.family
+              font.pixelSize: Style.font.bodySmall
+              font.bold: true
+              font.letterSpacing: 1
+            }
+
+            MouseArea {
+              id: saveArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.saveSettings()
+            }
           }
         }
 
         // ---- Setup and error states.
         Text {
-          visible: !root.configured
+          visible: !root.editingSettings && !root.configured
           width: parent.width - Style.space(32)
           anchors.horizontalCenter: parent.horizontalCenter
           text: root.apiKey === ""
             ? "Add your free Trafiklab ResRobot v2.1 API key in the widget settings (trafiklab.se), then set your stop."
             : "Set your stop name in the widget settings."
-          color: Qt.darker(root.bar ? root.bar.foreground : Style.palette.foreground, 1.3)
+          color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.3)
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.bodySmall
           wrapMode: Text.WordWrap
         }
 
         Text {
-          visible: root.configured && root.lookupFailed
+          visible: !root.editingSettings && root.configured && root.lookupFailed
           width: parent.width - Style.space(32)
           anchors.horizontalCenter: parent.horizontalCenter
           text: "No stop found for \"" + root.stopQuery + "\" — check the stop name in settings."
@@ -241,10 +407,10 @@ Panel {
         }
 
         Text {
-          visible: root.configured && !root.lookupFailed && root.visibleDepartures.length === 0
+          visible: !root.editingSettings && root.configured && !root.lookupFailed && root.visibleDepartures.length === 0
           anchors.horizontalCenter: parent.horizontalCenter
           text: "Fetching departures…"
-          color: Qt.darker(root.bar ? root.bar.foreground : Style.palette.foreground, 1.5)
+          color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.5)
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.bodySmall
           font.italic: true
@@ -252,7 +418,7 @@ Panel {
 
         // ---- Departure rows.
         Column {
-          visible: root.visibleDepartures.length > 0
+          visible: !root.editingSettings && root.visibleDepartures.length > 0
           width: parent.width - Style.space(24)
           anchors.horizontalCenter: parent.horizontalCenter
           spacing: 0
@@ -271,7 +437,7 @@ Panel {
                 anchors.top: parent.top
                 width: parent.width
                 height: Style.spacing.hairline
-                color: root.bar ? root.bar.foreground : Style.palette.foreground
+                color: root.bar ? root.bar.foreground : Color.foreground
                 opacity: 0.08
               }
 
@@ -283,7 +449,7 @@ Panel {
 
                 Text {
                   text: Model.glyphFor(modelData.cat)
-                  color: Qt.darker(root.bar ? root.bar.foreground : Style.palette.foreground, 1.3)
+                  color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.3)
                   font.family: root.bar ? root.bar.fontFamily : Style.font.family
                   font.pixelSize: Style.font.body
                   anchors.verticalCenter: parent.verticalCenter
@@ -301,7 +467,7 @@ Panel {
                     id: lineText
                     anchors.centerIn: parent
                     text: modelData.line
-                    color: Style.palette.background
+                    color: Color.background
                     font.family: root.bar ? root.bar.fontFamily : Style.font.family
                     font.pixelSize: Style.font.bodySmall
                     font.bold: true
@@ -310,7 +476,7 @@ Panel {
 
                 Text {
                   text: modelData.direction
-                  color: root.bar ? root.bar.foreground : Style.palette.foreground
+                  color: root.bar ? root.bar.foreground : Color.foreground
                   font.family: root.bar ? root.bar.fontFamily : Style.font.family
                   font.pixelSize: Style.font.body
                   elide: Text.ElideRight
@@ -336,7 +502,7 @@ Panel {
 
                 Text {
                   text: Model.clockText(modelData.ms)
-                  color: Qt.darker(root.bar ? root.bar.foreground : Style.palette.foreground, 1.5)
+                  color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.5)
                   font.family: root.bar ? root.bar.fontFamily : Style.font.family
                   font.pixelSize: Style.font.bodySmall
                   anchors.verticalCenter: parent.verticalCenter
@@ -344,7 +510,7 @@ Panel {
 
                 Text {
                   text: Model.countdownText(modelData.ms, root.nowMs)
-                  color: root.bar ? root.bar.foreground : Style.palette.foreground
+                  color: root.bar ? root.bar.foreground : Color.foreground
                   font.family: root.bar ? root.bar.fontFamily : Style.font.family
                   font.pixelSize: Style.font.body
                   font.bold: true
@@ -358,7 +524,7 @@ Panel {
         Text {
           anchors.horizontalCenter: parent.horizontalCenter
           text: "Data: Trafiklab ResRobot"
-          color: Qt.darker(root.bar ? root.bar.foreground : Style.palette.foreground, 1.8)
+          color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.8)
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.caption
         }
