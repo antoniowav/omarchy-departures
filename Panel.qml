@@ -59,9 +59,14 @@ Panel {
       root.bar.shell.updateEntryInline(root.moduleName, entry)
   }
 
+  property string editProvider: "resrobot"
+
   function startEditingSettings() {
+    editProvider = root.provider
     stopRow.field.text = root.stopQuery
     keyRow.field.text = root.apiKey
+    vtKeyRow.field.text = root.vtKey
+    vtSecretRow.field.text = root.vtSecret
     refreshRow.field.text = String(root.refreshMin)
     maxRow.field.text = String(root.maxShown)
     editingSettings = true
@@ -75,8 +80,11 @@ Panel {
 
   function saveSettings() {
     persistSettings({
+      provider: editProvider,
       stop: stopRow.field.text.trim(),
       apiKey: keyRow.field.text.trim(),
+      vtKey: vtKeyRow.field.text.trim(),
+      vtSecret: vtSecretRow.field.text.trim(),
       refreshMinutes: Model.refreshMinutes(refreshRow.field.text),
       maxDepartures: Model.maxShown(maxRow.field.text)
     })
@@ -113,7 +121,10 @@ Panel {
     }
   }
 
+  readonly property string provider: Model.normalizedProvider(setting("provider", "resrobot"))
   readonly property string apiKey: String(setting("apiKey", "")).trim()
+  readonly property string vtKey: String(setting("vtKey", "")).trim()
+  readonly property string vtSecret: String(setting("vtSecret", "")).trim()
   readonly property string stopQuery: String(setting("stop", "")).trim()
   readonly property int maxShown: Model.maxShown(setting("maxDepartures", 8))
   readonly property int refreshMin: Model.refreshMinutes(setting("refreshMinutes", 2))
@@ -126,8 +137,10 @@ Panel {
   property bool lookupFailed: false
   property double nowMs: Date.now()
 
-  readonly property bool configured: apiKey !== "" && stopQuery !== ""
-  readonly property var visibleDepartures: Model.upcoming(departures, nowMs, maxShown)
+  readonly property bool configured: stopQuery !== ""
+    && (provider === "vasttrafik" ? (vtKey !== "" && vtSecret !== "") : apiKey !== "")
+  readonly property var visibleDepartures: Model.upcoming(
+    departures.filter(function(d) { return !d.cancelled }), nowMs, maxShown)
   readonly property var next: visibleDepartures.length > 0 ? visibleDepartures[0] : null
 
   readonly property string barLabel: !root.configured
@@ -138,12 +151,23 @@ Panel {
 
   onApiKeyChanged: resetAndRefresh()
   onStopQueryChanged: resetAndRefresh()
+  onProviderChanged: { vtToken = ""; resetAndRefresh() }
+  onVtKeyChanged: { vtToken = ""; resetAndRefresh() }
+  onVtSecretChanged: { vtToken = ""; resetAndRefresh() }
+
+  // Västtrafik OAuth2 client-credentials token, refreshed one minute early.
+  property string vtToken: ""
+  property double vtTokenGoodUntil: 0
+  property bool authFailed: false
+  property string apiError: ""
 
   function resetAndRefresh() {
     stopId = ""
     stopName = ""
     departures = []
     lookupFailed = false
+    authFailed = false
+    apiError = ""
     Qt.callLater(refresh)
   }
 
@@ -151,19 +175,42 @@ Panel {
     nowMs = Date.now()
     boardRetries = 0
     if (!configured) return
+    if (provider === "vasttrafik" && (vtToken === "" || nowMs > vtTokenGoodUntil)) {
+      requestVtToken()
+      return
+    }
     if (stopId === "") {
-      if (!lookupProc.running) {
-        lookupProc.command = ["curl", "-fsS", "--max-time", "10", Model.lookupUrl(apiKey, stopQuery)]
-        lookupProc.running = true
-      }
+      requestLookup()
       return
     }
     fetchBoard()
   }
 
+  function requestVtToken() {
+    if (tokenProc.running) return
+    tokenProc.command = ["curl", "-fsS", "--max-time", "10", "-X", "POST",
+      "-H", "Authorization: Basic " + Qt.btoa(vtKey + ":" + vtSecret),
+      "-d", "grant_type=client_credentials", Model.VT_TOKEN_URL]
+    tokenProc.running = true
+  }
+
+  function requestLookup() {
+    if (lookupProc.running) return
+    if (provider === "vasttrafik")
+      lookupProc.command = ["curl", "-sS", "--max-time", "10", "-w", "\n%{http_code}",
+        "-H", "Authorization: Bearer " + vtToken, Model.vtLookupUrl(stopQuery)]
+    else
+      lookupProc.command = ["curl", "-fsS", "--max-time", "10", Model.lookupUrl(apiKey, stopQuery)]
+    lookupProc.running = true
+  }
+
   function fetchBoard() {
     if (boardProc.running) return
-    boardProc.command = ["curl", "-fsS", "--max-time", "10", Model.boardUrl(apiKey, stopId, 120, 30)]
+    if (provider === "vasttrafik")
+      boardProc.command = ["curl", "-fsS", "--max-time", "10",
+        "-H", "Authorization: Bearer " + vtToken, Model.vtBoardUrl(stopId, 30)]
+    else
+      boardProc.command = ["curl", "-fsS", "--max-time", "10", Model.boardUrl(apiKey, stopId, 120, 30)]
     boardProc.running = true
   }
 
@@ -174,13 +221,48 @@ Panel {
   }
 
   Process {
+    id: tokenProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var parsed = Model.parseVtToken(text)
+        if (parsed) {
+          root.authFailed = false
+          root.vtToken = parsed.token
+          root.vtTokenGoodUntil = Date.now() + parsed.expiresMs - 60000
+          if (root.stopId === "") root.requestLookup()
+          else root.fetchBoard()
+        } else {
+          root.authFailed = true
+        }
+      }
+    }
+  }
+
+  Process {
     id: lookupProc
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        var matches = Model.parseLookup(text)
+        var raw = String(text || "")
+        if (root.provider === "vasttrafik") {
+          var cut = raw.lastIndexOf("\n")
+          var status = cut >= 0 ? parseInt(raw.slice(cut + 1), 10) : NaN
+          if (cut >= 0) raw = raw.slice(0, cut)
+          if (status === 401) { root.vtToken = ""; root.refresh(); return }
+          if (status === 403) {
+            root.apiError = "Västtrafik says 403 Forbidden — subscribe your app to \"Planera Resa v4\" at developer.vasttrafik.se."
+            return
+          }
+          if (!isNaN(status) && status >= 400) {
+            root.apiError = "Västtrafik lookup failed (HTTP " + status + ")."
+            return
+          }
+        }
+        var matches = root.provider === "vasttrafik" ? Model.parseVtLookup(raw) : Model.parseLookup(raw)
         if (matches.length > 0) {
           root.lookupFailed = false
+          root.apiError = ""
           root.stopId = matches[0].extId
           root.stopName = Model.cleanName(matches[0].name)
           root.fetchBoard()
@@ -196,11 +278,15 @@ Panel {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        var parsed = Model.parseBoard(text)
+        var parsed = root.provider === "vasttrafik" ? Model.parseVtBoard(text) : Model.parseBoard(text)
         if (parsed.length > 0) {
           root.departures = parsed
           root.boardRetries = 0
+          root.apiError = ""
         } else {
+          // A Västtrafik empty response is most often an expired token:
+          // drop it so the retry path re-authenticates.
+          if (root.provider === "vasttrafik") root.vtToken = ""
           root.scheduleBoardRetry()
         }
       }
@@ -210,7 +296,7 @@ Panel {
   Timer {
     id: retryTimer
     interval: 2500
-    onTriggered: root.fetchBoard()
+    onTriggered: root.refresh()
   }
 
   // Configurable board refresh, floored at two minutes to stay well inside
@@ -325,6 +411,57 @@ Panel {
           anchors.horizontalCenter: parent.horizontalCenter
           spacing: Style.space(10)
 
+          Column {
+            width: parent.width
+            spacing: Style.space(4)
+
+            Text {
+              text: "SOURCE"
+              color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.5)
+              font.family: root.bar ? root.bar.fontFamily : Style.font.family
+              font.pixelSize: Style.font.caption
+              font.letterSpacing: 1
+            }
+
+            Row {
+              width: parent.width
+              spacing: Style.space(8)
+
+              Repeater {
+                model: [
+                  { key: "resrobot", title: "RESROBOT · ALL SWEDEN" },
+                  { key: "vasttrafik", title: "VÄSTTRAFIK · REALTIME" }
+                ]
+
+                Rectangle {
+                  required property var modelData
+                  readonly property bool active: root.editProvider === modelData.key
+                  width: (parent.width - Style.space(8)) / 2
+                  height: Style.space(26)
+                  radius: Style.cornerRadius
+                  color: active ? Color.accent : "transparent"
+                  border.width: active ? 0 : 1
+                  border.color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.8)
+
+                  Text {
+                    anchors.centerIn: parent
+                    text: parent.modelData.title
+                    color: parent.active ? Color.background : Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.3)
+                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                    font.pixelSize: Style.font.caption
+                    font.letterSpacing: 1
+                  }
+
+                  MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.editProvider = parent.modelData.key
+                  }
+                }
+              }
+            }
+          }
+
           FieldRow {
             id: stopRow
             width: parent.width
@@ -334,9 +471,26 @@ Panel {
 
           FieldRow {
             id: keyRow
+            visible: root.editProvider === "resrobot"
             width: parent.width
             label: "TRAFIKLAB API KEY (RESROBOT V2.1)"
             field.placeholderText: "free at trafiklab.se"
+          }
+
+          FieldRow {
+            id: vtKeyRow
+            visible: root.editProvider === "vasttrafik"
+            width: parent.width
+            label: "VÄSTTRAFIK CLIENT KEY"
+            field.placeholderText: "free at developer.vasttrafik.se"
+          }
+
+          FieldRow {
+            id: vtSecretRow
+            visible: root.editProvider === "vasttrafik"
+            width: parent.width
+            label: "VÄSTTRAFIK CLIENT SECRET"
+            field.echoMode: TextInput.Password
           }
 
           Row {
@@ -396,7 +550,29 @@ Panel {
         }
 
         Text {
-          visible: !root.editingSettings && root.configured && root.lookupFailed
+          visible: !root.editingSettings && root.configured && root.apiError !== ""
+          width: parent.width - Style.space(32)
+          anchors.horizontalCenter: parent.horizontalCenter
+          text: root.apiError
+          color: root.delayColor
+          font.family: root.bar ? root.bar.fontFamily : Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          visible: !root.editingSettings && root.configured && root.authFailed
+          width: parent.width - Style.space(32)
+          anchors.horizontalCenter: parent.horizontalCenter
+          text: "Västtrafik authentication failed — check client key and secret."
+          color: root.delayColor
+          font.family: root.bar ? root.bar.fontFamily : Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          visible: !root.editingSettings && root.configured && root.lookupFailed && root.apiError === ""
           width: parent.width - Style.space(32)
           anchors.horizontalCenter: parent.horizontalCenter
           text: "No stop found for \"" + root.stopQuery + "\" — check the stop name in settings."
@@ -523,7 +699,7 @@ Panel {
 
         Text {
           anchors.horizontalCenter: parent.horizontalCenter
-          text: "Data: Trafiklab ResRobot"
+          text: root.provider === "vasttrafik" ? "Data: Västtrafik (realtime)" : "Data: Trafiklab ResRobot"
           color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.8)
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.caption

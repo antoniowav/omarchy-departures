@@ -47,7 +47,16 @@ function cleanName(name) {
 }
 
 function glyphFor(cat) {
-  var c = String(cat || "").charAt(0).toUpperCase()
+  var raw = String(cat || "")
+  // Västtrafik transport modes arrive as words; ResRobot as category codes.
+  var word = raw.toLowerCase()
+  if (word === "tram") return ""
+  if (word === "train") return ""
+  if (word === "ferry") return ""
+  if (word === "metro") return ""
+  if (word === "bus") return ""
+
+  var c = raw.charAt(0).toUpperCase()
   if (c === "U") return ""      // metro
   if (c === "J") return ""      // train
   if (c === "S") return ""      // tram
@@ -124,6 +133,85 @@ function refreshMinutes(setting) {
   return isNaN(n) ? 2 : Math.max(2, Math.min(30, n))
 }
 
+
+// ---- Västtrafik (Planera Resa v4). OAuth2 client-credentials token, then
+// stop-area lookup by text and a departures board per stop-area GID.
+// estimatedTime carries the realtime prediction To Go shows.
+
+var VT_TOKEN_URL = "https://ext-api.vasttrafik.se/token"
+
+function vtLookupUrl(query) {
+  return "https://ext-api.vasttrafik.se/pr/v4/locations/by-text?q=" + encodeURIComponent(query)
+    + "&types=stoparea&limit=5"
+}
+
+function vtBoardUrl(gid, max) {
+  return "https://ext-api.vasttrafik.se/pr/v4/stop-areas/" + encodeURIComponent(gid)
+    + "/departures?timeSpanInMinutes=120&maxDeparturesPerLineAndDirection=10&limit=" + (max || 30)
+}
+
+function parseVtToken(raw) {
+  try {
+    var data = JSON.parse(String(raw || ""))
+    if (!data || !data.access_token) return null
+    return {
+      token: String(data.access_token),
+      expiresMs: (parseInt(data.expires_in, 10) || 3600) * 1000
+    }
+  } catch (e) {
+    return null
+  }
+}
+
+function parseVtLookup(raw) {
+  try {
+    var data = JSON.parse(String(raw || ""))
+    var list = data.results || []
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i]
+      if (!s || !s.gid || !s.name) continue
+      out.push({ extId: String(s.gid), name: String(s.name) })
+    }
+    return out
+  } catch (e) {
+    return []
+  }
+}
+
+function parseVtBoard(raw) {
+  try {
+    var data = JSON.parse(String(raw || ""))
+    var list = data.results || []
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      var x = list[i]
+      var sj = x.serviceJourney || {}
+      var line = sj.line || {}
+      var schedMs = Date.parse(x.plannedTime || "")
+      if (isNaN(schedMs)) continue
+      var rtMs = x.estimatedTime ? Date.parse(x.estimatedTime) : NaN
+      out.push({
+        line: String(line.shortName || line.name || "").trim(),
+        cat: String(line.transportMode || "bus"),
+        direction: cleanName(sj.direction || sj.directionDetails && sj.directionDetails.fullDirection || ""),
+        cancelled: x.isCancelled === true,
+        schedMs: schedMs,
+        ms: isNaN(rtMs) ? schedMs : rtMs,
+        delayMin: isNaN(rtMs) ? 0 : Math.round((rtMs - schedMs) / 60000)
+      })
+    }
+    out.sort(function(a, b) { return a.ms - b.ms })
+    return out
+  } catch (e) {
+    return []
+  }
+}
+
+function normalizedProvider(value) {
+  return String(value || "").trim().toLowerCase() === "vasttrafik" ? "vasttrafik" : "resrobot"
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     lookupUrl: lookupUrl,
@@ -138,6 +226,13 @@ if (typeof module !== "undefined") {
     countdownText: countdownText,
     clockText: clockText,
     maxShown: maxShown,
+    VT_TOKEN_URL: VT_TOKEN_URL,
+    vtLookupUrl: vtLookupUrl,
+    vtBoardUrl: vtBoardUrl,
+    parseVtToken: parseVtToken,
+    parseVtLookup: parseVtLookup,
+    parseVtBoard: parseVtBoard,
+    normalizedProvider: normalizedProvider,
     refreshMinutes: refreshMinutes
   }
 }

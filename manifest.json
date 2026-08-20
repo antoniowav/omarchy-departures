@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.antoniowav.departures",
   "name": "Departures",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Antonio Piattelli",
   "license": "MIT",
   "description": "Next public transport departure from your stop, in the bar. Swedish national coverage via Trafiklab ResRobot.",
@@ -22,13 +22,34 @@
       "apiKey": "",
       "stop": "",
       "maxDepartures": 8,
-      "refreshMinutes": 2
+      "refreshMinutes": 2,
+      "provider": "resrobot",
+      "vtKey": "",
+      "vtSecret": ""
     },
     "schema": [
+      {
+        "key": "provider",
+        "type": "string",
+        "label": "Source: resrobot (all Sweden) or vasttrafik (realtime GBG)",
+        "defaultValue": "resrobot"
+      },
       {
         "key": "apiKey",
         "type": "string",
         "label": "Trafiklab ResRobot v2.1 API key (free at trafiklab.se)",
+        "defaultValue": ""
+      },
+      {
+        "key": "vtKey",
+        "type": "string",
+        "label": "Västtrafik client key (for vasttrafik source)",
+        "defaultValue": ""
+      },
+      {
+        "key": "vtSecret",
+        "type": "string",
+        "label": "Västtrafik client secret",
         "defaultValue": ""
       },
       {
