@@ -131,8 +131,8 @@ Panel {
   readonly property var next: visibleDepartures.length > 0 ? visibleDepartures[0] : null
 
   readonly property string barLabel: !root.configured
-    ? " set up"
-    : (next ? (Model.glyphFor(next.cat) + " " + Model.countdownText(next.ms, nowMs)) : (stopId ? " —" : " …"))
+    ? " set up"
+    : (next ? (Model.glyphFor(next.cat) + " " + Model.countdownText(next.ms, nowMs)) : (stopId ? " —" : " …"))
 
   readonly property color delayColor: "#d0764f"
 
@@ -275,7 +275,7 @@ Panel {
             spacing: Style.space(8)
 
             Text {
-              text: ""
+              text: ""
               color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.4)
               font.family: root.bar ? root.bar.fontFamily : Style.font.family
               font.pixelSize: Style.font.body
@@ -302,7 +302,7 @@ Panel {
 
             Text {
               anchors.centerIn: parent
-              text: root.editingSettings ? "✕" : ""
+              text: root.editingSettings ? "✕" : ""
               color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.4)
               font.family: root.bar ? root.bar.fontFamily : Style.font.family
               font.pixelSize: Style.font.bodySmall
