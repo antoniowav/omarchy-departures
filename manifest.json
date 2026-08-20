@@ -21,7 +21,8 @@
     "defaults": {
       "apiKey": "",
       "stop": "",
-      "maxDepartures": 8
+      "maxDepartures": 8,
+      "refreshMinutes": 2
     },
     "schema": [
       {
@@ -41,6 +42,12 @@
         "type": "number",
         "label": "Departures shown in panel",
         "defaultValue": 8
+      },
+      {
+        "key": "refreshMinutes",
+        "type": "number",
+        "label": "Refresh interval in minutes (2-30)",
+        "defaultValue": 2
       }
     ]
   }

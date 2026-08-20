@@ -46,6 +46,7 @@ Panel {
   readonly property string apiKey: String(setting("apiKey", "")).trim()
   readonly property string stopQuery: String(setting("stop", "")).trim()
   readonly property int maxShown: Model.maxShown(setting("maxDepartures", 8))
+  readonly property int refreshMin: Model.refreshMinutes(setting("refreshMinutes", 2))
 
   // Resolved stop identity, from location.name on the configured stop text.
   property string stopId: ""
@@ -142,10 +143,10 @@ Panel {
     onTriggered: root.fetchBoard()
   }
 
-  // Two-minute board refresh keeps a day of updates well inside Trafiklab's
-  // free 30k calls/month; countdowns tick locally in between.
+  // Configurable board refresh, floored at two minutes to stay well inside
+  // Trafiklab's free 30k calls/month; countdowns tick locally in between.
   Timer {
-    interval: 2 * 60 * 1000
+    interval: root.refreshMin * 60 * 1000
     running: root.configured
     repeat: true
     triggeredOnStart: true

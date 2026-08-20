@@ -37,9 +37,25 @@ omarchy plugin remove io.github.antoniowav.departures
 
 1. Create a free account at [trafiklab.se](https://www.trafiklab.se)
 2. Create a project and request a **ResRobot v2.1** API key (granted instantly)
-3. Open the widget's bar settings and paste the key into **API key**
-4. Type your stop's name into **Stop** (e.g. `Odenplan`) — the panel header
-   shows which stop it resolved to
+3. Configure the widget from a terminal:
+
+```bash
+omarchy bar set io.github.antoniowav.departures apiKey "your-key-here"
+omarchy bar set io.github.antoniowav.departures stop "Odenplan"
+```
+
+The panel header shows which stop the name resolved to. Settings can also be
+edited directly on the widget's entry in `~/.config/omarchy/shell.json`, which
+hot-reloads on save.
+
+## Settings
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `apiKey` | — | Your Trafiklab ResRobot v2.1 key |
+| `stop` | — | Stop name, resolved via ResRobot stop lookup |
+| `maxDepartures` | `8` | Departures shown in the panel (1–15) |
+| `refreshMinutes` | `2` | Board refresh interval in minutes (2–30) |
 
 Middle-click the widget to force a refresh.
 

@@ -117,6 +117,13 @@ function maxShown(setting) {
   return isNaN(n) ? 8 : Math.max(1, Math.min(15, n))
 }
 
+// Two-minute floor keeps a two-widget setup inside Trafiklab's free
+// 30k calls/month; anything faster only burns quota on unchanged data.
+function refreshMinutes(setting) {
+  var n = parseInt(String(setting), 10)
+  return isNaN(n) ? 2 : Math.max(2, Math.min(30, n))
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     lookupUrl: lookupUrl,
@@ -130,6 +137,7 @@ if (typeof module !== "undefined") {
     countdownMin: countdownMin,
     countdownText: countdownText,
     clockText: clockText,
-    maxShown: maxShown
+    maxShown: maxShown,
+    refreshMinutes: refreshMinutes
   }
 }
