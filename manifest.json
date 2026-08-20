@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.antoniowav.departures",
+  "name": "Departures",
+  "version": "0.1.0",
+  "author": "Antonio Piattelli",
+  "license": "MIT",
+  "description": "Next public transport departure from your stop, in the bar. Swedish national coverage via Trafiklab ResRobot.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Departures",
+    "description": "Departure board for your stop — every Swedish operator via ResRobot. Bring your own free Trafiklab API key.",
+    "category": "Info",
+    "allowMultiple": true,
+    "defaultSection": "right",
+    "defaults": {
+      "apiKey": "",
+      "stop": "",
+      "maxDepartures": 8
+    },
+    "schema": [
+      {
+        "key": "apiKey",
+        "type": "string",
+        "label": "Trafiklab ResRobot v2.1 API key (free at trafiklab.se)",
+        "defaultValue": ""
+      },
+      {
+        "key": "stop",
+        "type": "string",
+        "label": "Stop name (e.g. Odenplan)",
+        "defaultValue": ""
+      },
+      {
+        "key": "maxDepartures",
+        "type": "number",
+        "label": "Departures shown in panel",
+        "defaultValue": 8
+      }
+    ]
+  }
+}

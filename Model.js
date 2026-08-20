@@ -1,0 +1,135 @@
+// ResRobot v2.1 (Trafiklab). Two endpoints: location.name resolves a typed
+// stop name to a stop id; departureBoard lists departures from that id.
+// Times are local Swedish wall-clock; built with the Date component
+// constructor to avoid engine-dependent string parsing.
+
+function lookupUrl(key, input) {
+  return "https://api.resrobot.se/v2.1/location.name?input=" + encodeURIComponent(input)
+    + "&format=json&maxNo=5&accessId=" + encodeURIComponent(key)
+}
+
+function boardUrl(key, stopId, minutes, max) {
+  return "https://api.resrobot.se/v2.1/departureBoard?id=" + encodeURIComponent(stopId)
+    + "&format=json&duration=" + (minutes || 60)
+    + "&maxJourneys=" + (max || 20)
+    + "&accessId=" + encodeURIComponent(key)
+}
+
+function parseLookup(raw) {
+  try {
+    var data = JSON.parse(String(raw || ""))
+    var list = data.stopLocationOrCoordLocation || []
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i].StopLocation
+      if (!s || !s.extId || !s.name) continue
+      out.push({ extId: String(s.extId), name: String(s.name) })
+    }
+    return out
+  } catch (e) {
+    return []
+  }
+}
+
+function toMs(dateStr, timeStr) {
+  var d = String(dateStr || "").split("-")
+  var t = String(timeStr || "").split(":")
+  if (d.length !== 3 || t.length < 2) return NaN
+  return new Date(
+    parseInt(d[0], 10), parseInt(d[1], 10) - 1, parseInt(d[2], 10),
+    parseInt(t[0], 10), parseInt(t[1], 10), parseInt(t[2] || "0", 10)
+  ).getTime()
+}
+
+// "Farsta Strand T-bana (Stockholm kn)" → "Farsta Strand T-bana"
+function cleanName(name) {
+  return String(name || "").replace(/\s*\([^)]*\)\s*$/, "")
+}
+
+function glyphFor(cat) {
+  var c = String(cat || "").charAt(0).toUpperCase()
+  if (c === "U") return ""      // metro
+  if (c === "J") return ""      // train
+  if (c === "S") return ""      // tram
+  if (c === "F") return ""      // ferry
+  return ""                     // bus (B and everything else)
+}
+
+function parseBoard(raw) {
+  try {
+    var data = JSON.parse(String(raw || ""))
+    var list = data.Departure || []
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      var x = list[i]
+      var p = x.ProductAtStop || {}
+      var schedMs = toMs(x.date, x.time)
+      if (isNaN(schedMs)) continue
+      var rtMs = (x.rtDate || x.rtTime) ? toMs(x.rtDate || x.date, x.rtTime || x.time) : NaN
+      out.push({
+        line: String(p.displayNumber || p.num || "").trim(),
+        cat: String(p.catOutS || p.catOut || "").trim(),
+        direction: cleanName(x.direction),
+        cancelled: x.cancelled === true,
+        schedMs: schedMs,
+        ms: isNaN(rtMs) ? schedMs : rtMs,
+        delayMin: isNaN(rtMs) ? 0 : Math.round((rtMs - schedMs) / 60000)
+      })
+    }
+    out.sort(function(a, b) { return a.ms - b.ms })
+    return out
+  } catch (e) {
+    return []
+  }
+}
+
+// Departures already gone are noise; ones leaving within reach stay.
+function upcoming(departures, nowMs, max) {
+  var out = []
+  for (var i = 0; i < departures.length && out.length < max; i++) {
+    if (departures[i].ms >= nowMs - 30000) out.push(departures[i])
+  }
+  return out
+}
+
+function countdownMin(ms, nowMs) {
+  return Math.max(0, Math.round((ms - nowMs) / 60000))
+}
+
+function countdownText(ms, nowMs) {
+  var m = countdownMin(ms, nowMs)
+  if (m <= 0) return "now"
+  if (m >= 60) return Math.floor(m / 60) + " h " + (m % 60) + " min"
+  return m + " min"
+}
+
+function clockText(ms) {
+  var d = new Date(ms)
+  var h = String(d.getHours())
+  var m = String(d.getMinutes())
+  if (h.length < 2) h = "0" + h
+  if (m.length < 2) m = "0" + m
+  return h + ":" + m
+}
+
+function maxShown(setting) {
+  var n = parseInt(String(setting), 10)
+  return isNaN(n) ? 8 : Math.max(1, Math.min(15, n))
+}
+
+if (typeof module !== "undefined") {
+  module.exports = {
+    lookupUrl: lookupUrl,
+    boardUrl: boardUrl,
+    parseLookup: parseLookup,
+    toMs: toMs,
+    cleanName: cleanName,
+    glyphFor: glyphFor,
+    parseBoard: parseBoard,
+    upcoming: upcoming,
+    countdownMin: countdownMin,
+    countdownText: countdownText,
+    clockText: clockText,
+    maxShown: maxShown
+  }
+}
