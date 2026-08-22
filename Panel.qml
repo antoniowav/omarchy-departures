@@ -172,8 +172,14 @@ Panel {
   }
 
   function refresh() {
-    nowMs = Date.now()
     boardRetries = 0
+    retryRefresh()
+  }
+
+  // The retry path runs the fetch flow without resetting boardRetries, so
+  // scheduleBoardRetry's cap actually bounds consecutive failures.
+  function retryRefresh() {
+    nowMs = Date.now()
     if (!configured) return
     if (provider === "vasttrafik" && (vtToken === "" || nowMs > vtTokenGoodUntil)) {
       requestVtToken()
@@ -249,7 +255,7 @@ Panel {
           var cut = raw.lastIndexOf("\n")
           var status = cut >= 0 ? parseInt(raw.slice(cut + 1), 10) : NaN
           if (cut >= 0) raw = raw.slice(0, cut)
-          if (status === 401) { root.vtToken = ""; root.refresh(); return }
+          if (status === 401) { root.vtToken = ""; root.scheduleBoardRetry(); return }
           if (status === 403) {
             root.apiError = "Västtrafik says 403 Forbidden — subscribe your app to \"Planera Resa v4\" at developer.vasttrafik.se."
             return
@@ -296,7 +302,7 @@ Panel {
   Timer {
     id: retryTimer
     interval: 2500
-    onTriggered: root.refresh()
+    onTriggered: root.retryRefresh()
   }
 
   // Configurable board refresh, floored at two minutes to stay well inside
@@ -368,6 +374,7 @@ Panel {
               anchors.verticalCenter: parent.verticalCenter
             }
             Text {
+              textFormat: Text.PlainText
               text: (root.stopName || root.stopQuery || "Departures").toUpperCase()
               color: Qt.darker(root.bar ? root.bar.foreground : Color.foreground, 1.4)
               font.family: root.bar ? root.bar.fontFamily : Style.font.family
@@ -553,6 +560,7 @@ Panel {
           visible: !root.editingSettings && root.configured && root.apiError !== ""
           width: parent.width - Style.space(32)
           anchors.horizontalCenter: parent.horizontalCenter
+          textFormat: Text.PlainText
           text: root.apiError
           color: root.delayColor
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
@@ -575,6 +583,7 @@ Panel {
           visible: !root.editingSettings && root.configured && root.lookupFailed && root.apiError === ""
           width: parent.width - Style.space(32)
           anchors.horizontalCenter: parent.horizontalCenter
+          textFormat: Text.PlainText
           text: "No stop found for \"" + root.stopQuery + "\" — check the stop name in settings."
           color: root.delayColor
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
@@ -642,6 +651,7 @@ Panel {
                   Text {
                     id: lineText
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: modelData.line
                     color: Color.background
                     font.family: root.bar ? root.bar.fontFamily : Style.font.family
@@ -651,6 +661,7 @@ Panel {
                 }
 
                 Text {
+                  textFormat: Text.PlainText
                   text: modelData.direction
                   color: root.bar ? root.bar.foreground : Color.foreground
                   font.family: root.bar ? root.bar.fontFamily : Style.font.family
