@@ -192,31 +192,71 @@ Panel {
     fetchBoard()
   }
 
+  // Static curl pipelines. Every dynamic value (URL, key, token) enters via
+  // Process.environment — curl imports secrets with `--variable %NAME` and
+  // splices them server-side of argv, so nothing sensitive ever appears in
+  // world-readable /proc/*/cmdline. The trailing `head -c` hard-caps how many
+  // bytes of a hostile response StdioCollector will ever buffer; a truncated
+  // body just fails JSON parsing and lands in the bounded retry path.
+  // `--proto =https` pins every request to TLS. The scripts are string
+  // literals with no interpolation, so user-controlled settings (stop names)
+  // can never inject into the shell — they only travel inside $REQ_URL.
+  readonly property string curlVtGet:
+    "curl -fsS --max-time 10 --proto =https" +
+    " --variable %REQ_URL --variable %VT_TOKEN" +
+    " --expand-url \"{{REQ_URL}}\"" +
+    " --expand-header \"Authorization: Bearer {{VT_TOKEN}}\"" +
+    " | head -c 524288"
+  readonly property string curlVtGetWithStatus:
+    "curl -sS --max-time 10 --proto =https -w '\\n%{http_code}'" +
+    " --variable %REQ_URL --variable %VT_TOKEN" +
+    " --expand-url \"{{REQ_URL}}\"" +
+    " --expand-header \"Authorization: Bearer {{VT_TOKEN}}\"" +
+    " | head -c 524288"
+  readonly property string curlResrobotGet:
+    "curl -fsS --max-time 10 --proto =https" +
+    " --variable %REQ_URL --variable %API_KEY" +
+    " --expand-url \"{{REQ_URL}}&accessId={{API_KEY:url}}\"" +
+    " | head -c 524288"
+  readonly property string curlVtToken:
+    "curl -fsS --max-time 10 --proto =https -X POST" +
+    " -d grant_type=client_credentials" +
+    " --variable %REQ_URL --variable %VT_BASIC" +
+    " --expand-url \"{{REQ_URL}}\"" +
+    " --expand-header \"Authorization: Basic {{VT_BASIC}}\"" +
+    " | head -c 65536"
+
   function requestVtToken() {
     if (tokenProc.running) return
-    tokenProc.command = ["curl", "-fsS", "--max-time", "10", "-X", "POST",
-      "-H", "Authorization: Basic " + Qt.btoa(vtKey + ":" + vtSecret),
-      "-d", "grant_type=client_credentials", Model.VT_TOKEN_URL]
+    tokenProc.environment = {
+      REQ_URL: Model.VT_TOKEN_URL,
+      VT_BASIC: Qt.btoa(vtKey + ":" + vtSecret)
+    }
+    tokenProc.command = ["bash", "-c", curlVtToken]
     tokenProc.running = true
   }
 
   function requestLookup() {
     if (lookupProc.running) return
-    if (provider === "vasttrafik")
-      lookupProc.command = ["curl", "-sS", "--max-time", "10", "-w", "\n%{http_code}",
-        "-H", "Authorization: Bearer " + vtToken, Model.vtLookupUrl(stopQuery)]
-    else
-      lookupProc.command = ["curl", "-fsS", "--max-time", "10", Model.lookupUrl(apiKey, stopQuery)]
+    if (provider === "vasttrafik") {
+      lookupProc.environment = { REQ_URL: Model.vtLookupUrl(stopQuery), VT_TOKEN: vtToken }
+      lookupProc.command = ["bash", "-c", curlVtGetWithStatus]
+    } else {
+      lookupProc.environment = { REQ_URL: Model.lookupUrl(stopQuery), API_KEY: apiKey }
+      lookupProc.command = ["bash", "-c", curlResrobotGet]
+    }
     lookupProc.running = true
   }
 
   function fetchBoard() {
     if (boardProc.running) return
-    if (provider === "vasttrafik")
-      boardProc.command = ["curl", "-fsS", "--max-time", "10",
-        "-H", "Authorization: Bearer " + vtToken, Model.vtBoardUrl(stopId, 30)]
-    else
-      boardProc.command = ["curl", "-fsS", "--max-time", "10", Model.boardUrl(apiKey, stopId, 120, 30)]
+    if (provider === "vasttrafik") {
+      boardProc.environment = { REQ_URL: Model.vtBoardUrl(stopId, 30), VT_TOKEN: vtToken }
+      boardProc.command = ["bash", "-c", curlVtGet]
+    } else {
+      boardProc.environment = { REQ_URL: Model.boardUrl(stopId, 120, 30), API_KEY: apiKey }
+      boardProc.command = ["bash", "-c", curlResrobotGet]
+    }
     boardProc.running = true
   }
 

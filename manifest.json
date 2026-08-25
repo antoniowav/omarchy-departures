@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.antoniowav.departures",
   "name": "Departures",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "Antonio Piattelli",
   "license": "MIT",
   "description": "Next public transport departure from your stop, in the bar. Swedish national coverage via Trafiklab ResRobot.",

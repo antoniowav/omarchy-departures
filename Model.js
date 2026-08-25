@@ -3,16 +3,18 @@
 // Times are local Swedish wall-clock; built with the Date component
 // constructor to avoid engine-dependent string parsing.
 
-function lookupUrl(key, input) {
+// The accessId key is NOT part of these URLs: curl appends it at request time
+// from the process environment ({{API_KEY:url}}), so the key never appears in
+// any process argv.
+function lookupUrl(input) {
   return "https://api.resrobot.se/v2.1/location.name?input=" + encodeURIComponent(input)
-    + "&format=json&maxNo=5&accessId=" + encodeURIComponent(key)
+    + "&format=json&maxNo=5"
 }
 
-function boardUrl(key, stopId, minutes, max) {
+function boardUrl(stopId, minutes, max) {
   return "https://api.resrobot.se/v2.1/departureBoard?id=" + encodeURIComponent(stopId)
     + "&format=json&duration=" + (minutes || 60)
     + "&maxJourneys=" + (max || 20)
-    + "&accessId=" + encodeURIComponent(key)
 }
 
 function parseLookup(raw) {
